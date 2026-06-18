@@ -87,7 +87,7 @@ export default function HomePage() {
             )}
 
             <p className="mt-4 font-label-md text-label-md text-white/50">
-              Links diretos, de afiliado (olhar.site, meli.la...) ou texto compartilhado da Shopee
+              Links diretos, curtos da Shopee (s.shopee.com.br), de afiliado (olhar.site, meli.la...) ou texto compartilhado da Shopee
             </p>
           </div>
 

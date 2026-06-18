@@ -22,23 +22,67 @@ export const SUPPORTED_SITES = [
 ]
 
 // Detect if a string is a Shopee share text (not a plain URL).
-// Shopee generates: "Dê uma olhada em TITLE por R$PRICE. Compre na Shopee agora! URL"
+// Known formats:
+//   "Dê uma olhada em TITLE por R$PRICE. Compre na Shopee agora! URL"
+//   "Confira TITLE com X% de desconto! Somente R$PRICE. Encontre na Shopee agora! URL"
 export function isShopeeShareText(input: string): boolean {
   return (
     input.includes('Compre na Shopee agora!') ||
+    input.includes('Encontre na Shopee agora!') ||
     (input.includes('shopee.com.br') && input.includes('Dê uma olhada em'))
   )
 }
 
+// Extract product title from a Shopee product URL slug.
+// Shopee product URLs follow the pattern: /PRODUCT-NAME-i.SHOPID.ITEMID
+// e.g. /Fone-Bluetooth-XY-i.123456.987654321 → "Fone Bluetooth XY"
+export function extractTitleFromShopeeUrl(url: string): string {
+  try {
+    const u = new URL(url)
+    const slug = u.pathname.split('/').pop() || ''
+    const match = slug.match(/^(.+)-i\.\d+\.\d+/)
+    if (!match) return ''
+    return match[1]
+      .replace(/-/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  } catch {
+    return ''
+  }
+}
+
 // Parse the Shopee share text and return structured product data.
-// Handles two formats:
+// Handles formats:
 //   "Dê uma olhada em TITLE por R$PRICE. Compre na Shopee agora! URL"
 //   "Dê uma olhada em TITLE (de R$ORIG por R$PRICE). Compre na Shopee agora! URL"
+//   "Confira TITLE com X% de desconto! Somente R$PRICE. Encontre na Shopee agora! URL"
 export function parseShopeeShareText(text: string): Partial<ProductData> | null {
   // Extract the affiliate/short URL (s.shopee.com.br or shopee.com.br)
   const urlMatch = text.match(/https?:\/\/[^\s]+shopee[^\s]+/)
   if (!urlMatch) return null
   const url = urlMatch[0]
+
+  // "Confira TITLE com X% de desconto! Somente R$PRICE."
+  const confira = text.match(/Confira (.+?) com (\d+)% de desconto! Somente R\$([\d.,]+)\./)
+  if (confira) {
+    const curr = normalizePrice(confira[3])
+    const discountPct = parseInt(confira[2], 10)
+    // Back-calculate original price from discount percentage
+    const currNum = parseFloat(curr.replace(',', '.'))
+    const origNum = discountPct > 0 && discountPct < 100
+      ? Math.round((currNum / (1 - discountPct / 100)) * 100) / 100
+      : 0
+    const orig = origNum > 0 ? String(origNum.toFixed(2)).replace('.', ',') : ''
+    return {
+      title: confira[1].trim(),
+      price: curr,
+      originalPrice: orig,
+      discount: discountPct,
+      url,
+      image: '',
+      installments: '',
+    }
+  }
 
   // Format with original price: "TITLE (de R$ORIG por R$PRICE)."
   const withOrig = text.match(
@@ -313,7 +357,7 @@ export function extractSiteSpecific(
   }
 
   if (hostname.includes('shopee.com.br')) {
-    // Shopee renders client-side — rely on meta tags
+    // Shopee renders client-side — rely on meta tags (best-effort)
     return {
       title: $('meta[property="og:title"]').attr('content') || $('title').text().trim(),
       image: $('meta[property="og:image"]').attr('content') || '',

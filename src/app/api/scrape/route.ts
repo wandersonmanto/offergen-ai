@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio'
 import {
   SUPPORTED_SITES,
   isShopeeShareText,
+  extractTitleFromShopeeUrl,
   parseShopeeShareText,
   extractFromJsonLd,
   extractFromOpenGraph,
@@ -56,8 +57,8 @@ export async function GET(request: NextRequest) {
   }
 
   // Basic syntax check only — do NOT validate hostname here.
-  // Affiliate links are shorteners (olhar.site, meli.la, etc.) that redirect
-  // to the actual product page. We follow the redirects first.
+  // Affiliate links (meli.la, olhar.site, s.shopee.com.br, etc.) redirect to the
+  // actual product page. fetch() with redirect:'follow' handles all of them the same way.
   try {
     new URL(url)
   } catch {
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // fetch() follows redirects automatically (301/302/307/308).
+    // fetch() follows 301/302/307/308 redirects automatically.
     // response.url contains the final destination after all hops.
     const response = await fetch(url, {
       headers: FETCH_HEADERS,
@@ -113,6 +114,16 @@ export async function GET(request: NextRequest) {
       // Keep the original affiliate/shortener URL so commission tracking works
       url: url,
       discount: 0,
+    }
+
+    // Shopee renders client-side — OG tags are often empty server-side.
+    // Extract title from the final product URL slug as fallback, or use a
+    // placeholder so the editor opens and the user can fill in the data.
+    if (!merged.title && finalHostname.includes('shopee.com.br')) {
+      merged.title =
+        extractTitleFromShopeeUrl(finalUrl) ||
+        extractTitleFromShopeeUrl(url) ||
+        'Produto Shopee'
     }
 
     if (!merged.title) {
